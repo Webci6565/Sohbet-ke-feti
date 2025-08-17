@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8" />  
+  <meta name="viewport" content="width=device-width, initial-scale=1" />  
+  <title>Manzara Paylaş · Yazı Sürümü</title>  
+  <script src="https://cdn.tailwindcss.com"></script>  
+  <style>  
+    .masonry { column-count: 1; column-gap: 1rem; }  
+    @media (min-width: 640px) { .masonry { column-count: 2; } }  
+    @media (min-width: 1024px) { .masonry { column-count: 3; } }  
+    .masonry-item { break-inside: avoid; margin-bottom: 1rem; }  
+    dialog::backdrop{ background: rgba(0,0,0,.65); }  
+  </style>  
+</head>
+<body class="bg-slate-50 text-slate-900 selection:bg-blue-200">
+<div class="max-w-6xl mx-auto p-4">
+
+  <!-- Üst Çubuk -->
+  <header class="flex items-center justify-between gap-3">  
+    <div class="flex items-center gap-3">  
+      <h1 class="text-2xl font-bold">📝 Yazı <span class="text-blue-600">Paylaş</span></h1>  
+    </div>  
+    <div class="flex items-center gap-2">  
+      <div id="userBox" class="hidden items-center gap-2">  
+        <img id="userPhoto" class="w-8 h-8 rounded-full object-cover" alt=""/>  
+        <div class="text-sm leading-tight">  
+          <div id="userName" class="font-semibold">—</div>  
+          <div id="userMeta" class="text-slate-500 text-xs">—</div>  
+        </div>  
+        <button id="signOutBtn" class="px-3 py-2 rounded-xl bg-slate-200 hover:bg-slate-300">Çıkış</button>  
+      </div>  
+      <button id="signInBtn" class="px-3 py-2 rounded-xl bg-blue-600 text-white shadow hover:bg-blue-700">Google ile Giriş</button>  
+    </div>  
+  </header>
+
+  <!-- Sekmeler -->
+  <nav class="mt-6 grid grid-cols-1 sm:grid-cols-3 gap-3">  
+    <button data-tab="create" class="tab-btn px-4 py-3 rounded-2xl bg-white shadow text-left hover:shadow-md transition font-medium">➕ Yeni Gönderi</button>  
+    <button data-tab="explore" class="tab-btn px-4 py-3 rounded-2xl bg-white shadow text-left hover:shadow-md transition font-medium">🌍 Keşfet</button>  
+    <button data-tab="mine" class="tab-btn px-4 py-3 rounded-2xl bg-white shadow text-left hover:shadow-md transition font-medium">📁 Seninkiler</button>  
+  </nav>  
+
+  <!-- Gönderi oluşturma -->
+  <section id="panel-create" class="panel mt-6">
+    <div class="bg-white rounded-2xl shadow p-4 space-y-3">
+      <textarea id="caption" class="w-full px-3 py-2 rounded-xl border" rows="3" placeholder="Ne paylaşmak istersin?"></textarea>
+      <input id="tags" class="w-full px-3 py-2 rounded-xl border" placeholder="#etiketler virgülle"/>
+      <div class="flex items-center justify-between gap-2">  
+        <button id="publishBtn" class="flex-1 px-4 py-2 rounded-xl bg-blue-600 text-white shadow hover:bg-blue-700">Yayınla</button>  
+        <button id="clearBtn" class="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200">Temizle</button>  
+      </div>  
+      <p id="authWarn" class="text-sm text-rose-600 hidden">Yayınlamak için önce giriş yap.</p>  
+    </div>
+  </section>
+
+  <!-- Keşfet -->
+  <section id="panel-explore" class="panel mt-6 hidden">
+    <div id="exploreGrid" class="masonry mt-4"></div>
+  </section>
+
+  <!-- Seninkiler -->
+  <section id="panel-mine" class="panel mt-6 hidden">
+    <div id="mineGrid" class="masonry mt-4"></div>
+  </section>
+
+</div>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.4/firebase-app.js";
+import { 
+  getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, 
+  getRedirectResult, onAuthStateChanged, signOut 
+} from "https://www.gstatic.com/firebasejs/10.12.4/firebase-auth.js";
+import { 
+  getFirestore, collection, addDoc, serverTimestamp, query, orderBy, onSnapshot 
+} from "https://www.gstatic.com/firebasejs/10.12.4/firebase-firestore.js";
+
+// --- Firebase Config (BURAYA kendi bilgilerini yaz) ---
+const firebaseConfig = {  
+      apiKey: "AIzaSyCYjBHorPnyZeLRKDuuNJmVErHVKWfs67M",  
+      authDomain: "foto-at.firebaseapp.com",  
+      projectId: "foto-at",  
+      storageBucket: "foto-at.appspot.com",  
+      messagingSenderId: "950763391152",  
+      appId: "1:950763391152:web:b85b36eb6b28f172bd1375",  
+      measurementId: "G-RWQQV9LSYN"  
+    };  
+
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+const db = getFirestore(app);
+
+// --- Google ile giriş ---
+const provider = new GoogleAuthProvider();
+provider.setCustomParameters({ prompt: "select_account" });
+
+document.getElementById("signInBtn").addEventListener("click", async () => {
+  try {
+    await signInWithPopup(auth, provider);
+  } catch (err) {
+    console.warn("Popup olmadı, redirect ile deniyorum:", err?.code);
+    await signInWithRedirect(auth, provider);
+  }
+});
+getRedirectResult(auth).catch(()=>{});
+
+document.getElementById("signOutBtn").addEventListener("click", ()=>signOut(auth));
+
+// --- Kullanıcı oturumunu izle ---
+onAuthStateChanged(auth, (user)=>{
+  if(user){
+    document.getElementById("signInBtn").classList.add("hidden");
+    document.getElementById("userBox").classList.remove("hidden");
+    document.getElementById("userPhoto").src = user.photoURL || "";
+    document.getElementById("userName").textContent = user.displayName || user.email;
+    document.getElementById("userMeta").textContent = user.email || "";
+
+    // 🔴 EKLENECEK SATIR
+    startFeed(); 
+
+  }else{
+    document.getElementById("signInBtn").classList.remove("hidden");
+    document.getElementById("userBox").classList.add("hidden");
+  }
+});
+
+// --- Yazı Yayınla ---
+document.getElementById("publishBtn").addEventListener("click", async () => {
+  if (!auth.currentUser) {
+    alert("⚠️ Önce giriş yapmalısın");
+    return;
+  }
+  const caption = document.getElementById("caption").value.trim();
+  const tags = document.getElementById("tags").value.split(",").map(t => t.trim()).filter(Boolean);
+
+  if (!caption) {
+    alert("⚠️ Boş yazı paylaşamazsın");
+    return;
+  }
+
+  try {
+    await addDoc(collection(db, "posts"), {
+      uid: auth.currentUser.uid,
+      username: auth.currentUser.displayName || auth.currentUser.email,
+      avatar: auth.currentUser.photoURL || "",
+      caption,
+      tags,
+      createdAt: serverTimestamp()
+    });
+    alert("📝 Yazı başarıyla paylaşıldı!");
+    document.getElementById("caption").value = "";
+    document.getElementById("tags").value = "";
+  } catch (e) {
+    alert("🚨 Hata: " + e.message);
+  }
+});
+
+// --- Gönderileri Listele (Keşfet & Seninkiler) ---
+function startFeed() {
+  const qRef = query(collection(db, "posts"), orderBy("createdAt", "desc"));
+  onSnapshot(qRef, (snapshot) => {
+    const explore = document.getElementById("exploreGrid");
+    explore.innerHTML = "";
+    const mine = document.getElementById("mineGrid");
+    mine.innerHTML = "";
+    
+    snapshot.forEach(docSnap => {
+      const data = docSnap.data();
+      const post = {
+        id: docSnap.id,
+        uid: data.uid || "",
+        username: data.username || "",
+        avatar: data.avatar || "",
+        caption: data.caption || "",
+        tags: data.tags || [],
+        createdAt: data.createdAt
+      };
+      
+      // --- Kart oluştur ---
+      const el = document.createElement("div");
+      el.className = "masonry-item";
+      el.innerHTML = `
+        <article class="bg-white rounded-2xl shadow p-3 space-y-2">
+          <div class="flex items-center gap-2">
+            <img src="${post.avatar}" class="w-8 h-8 rounded-full"/>
+            <div>
+              <div class="font-semibold">${post.username}</div>
+              <div class="text-xs text-slate-500">
+                ${post.createdAt?.toDate ? new Date(post.createdAt.toDate()).toLocaleString() : ""}
+              </div>
+            </div>
+          </div>
+          <div class="text-lg">${post.caption}</div>
+          ${post.tags.length ? `<div class="text-sm text-blue-700">${post.tags.join(" ")}</div>` : ""}
+        </article>`;
+      
+      // Keşfet listesi
+      explore.appendChild(el);
+      
+      // Benim gönderilerim listesi
+      if (auth.currentUser && post.uid === auth.currentUser.uid) {
+        mine.appendChild(el.cloneNode(true));
+      }
+    });
+  });
+}
+startFeed();
+</script>
+<script>
+  // Sekme geçişi
+  document.querySelectorAll(".tab-btn").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const tab = btn.getAttribute("data-tab");
+
+      // tüm panelleri gizle
+      document.querySelectorAll(".panel").forEach(p => p.classList.add("hidden"));
+      
+      // seçileni aç
+      document.getElementById("panel-" + tab).classList.remove("hidden");
+    });
+  });
+</script>
+</body>
+</html>
